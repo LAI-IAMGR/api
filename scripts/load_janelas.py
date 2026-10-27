@@ -1,25 +1,32 @@
-"""Load research-lab/datasets/janelas_dataset.csv into the janelas table.
+"""Load research-lab/datasets/previsoes/previsoes.csv (the output of prever.py) into the janelas table.
 
 Usage: uv run python -m scripts.load_janelas [--csv PATH] [--replace]
 """
 
 import argparse
 import csv
+import json
 from datetime import datetime
 from pathlib import Path
 
 from psycopg.types.json import Jsonb
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, inspect, select
+from sqlalchemy.dialects.postgresql import JSONB
 
-from app.db.session import Base, SessionLocal, engine
+from app.db.session import SessionLocal
 from app.models.janela import Janela
 
-DEFAULT_CSV = Path(__file__).resolve().parents[2] / "research-lab" / "datasets" / "janelas_dataset.csv"
+DEFAULT_CSV = Path(__file__).resolve().parents[2] / "research-lab" / "datasets" / "previsoes" / "previsoes.csv"
 
-INT_COLS = {"janela_id", "session_id", "pontos", "alvo_m", "osm_way", "speed_limit_kmh", "crash_events", "harsh_events"}
-FLOAT_COLS = {"dist_m", "duracao_s", "osm_match_frac", "over_limit_frac", "far_over_frac", "avg_speed_kmh", "roughness_index"}
-BOOL_COLS = {"completa", "anomaly", "labels_manuais"}
-DATETIME_COLS = {"inicio", "fim"}
+TABLE = Janela.__table__
+# CSV text -> python value, by the column's type in the model
+PARSERS = {
+    int: lambda v: int(float(v)),
+    float: float,
+    bool: lambda v: v in ("True", "true", "1", "1.0"),
+    datetime: datetime.fromisoformat,
+    str: str,
+}
 
 
 def to_float(value: str) -> float | None:
@@ -29,51 +36,47 @@ def to_float(value: str) -> float | None:
 def parse_value(col: str, value: str):
     if value == "":
         return None
-    if col in INT_COLS:
-        return int(float(value))
-    if col in FLOAT_COLS:
-        return float(value)
-    if col in BOOL_COLS:
-        return value in ("True", "true", "1", "1.0")
-    if col in DATETIME_COLS:
-        return datetime.fromisoformat(value)
-    return value
+    col_type = TABLE.columns[col].type
+    if isinstance(col_type, JSONB):
+        return Jsonb(json.loads(value))
+    return PARSERS[col_type.python_type](value)
 
 
-def parse_row(row: dict[str, str], model_cols: set[str]) -> dict:
-    record = {col: parse_value(col, row[col]) for col in model_cols if col != "features"}
-    record["features"] = {col: to_float(v) for col, v in row.items() if col.endswith("_median")}
+def parse_row(row: dict[str, str], cols: list[str]) -> dict:
+    record = {col: parse_value(col, row[col]) for col in cols if col != "features"}
+    record["features"] = Jsonb({col: to_float(v) for col, v in row.items() if col.endswith("_median")})
     return record
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--csv", type=Path, default=DEFAULT_CSV)
-    parser.add_argument("--replace", action="store_true", help="delete existing rows before loading")
+    parser.add_argument("--replace", action="store_true", help="replace the existing table")
     args = parser.parse_args()
 
-    Base.metadata.create_all(engine)
-    model_cols = {c.name for c in Janela.__table__.columns}
+    cols = [c.name for c in TABLE.columns]
 
     with SessionLocal() as db, args.csv.open(encoding="utf-8", newline="") as f:
-        if args.replace:
-            db.execute(delete(Janela))
-        elif db.scalar(select(func.count()).select_from(Janela)):
-            raise SystemExit("janelas table is not empty; use --replace to reload")
-
         reader = csv.DictReader(f)
-        missing = model_cols - {"features"} - set(reader.fieldnames)
+        missing = set(cols) - {"features"} - set(reader.fieldnames)
         if missing:
             raise SystemExit(f"CSV is missing columns: {sorted(missing)}")
 
+        conn = db.connection()
+        if not args.replace and inspect(conn).has_table(TABLE.name) and db.scalar(select(func.count()).select_from(Janela)):
+            raise SystemExit("janelas table is not empty; use --replace to reload")
+
+        # drop + create instead of DELETE so model changes reach the table; it is all one transaction,
+        # so the API keeps serving the old rows until the commit and never sees the table empty
+        TABLE.drop(conn, checkfirst=True)
+        TABLE.create(conn)
+
         # COPY streams all rows in one statement; row-by-row INSERTs pay a network round trip each
-        cols = [c.name for c in Janela.__table__.columns]
-        raw = db.connection().connection.driver_connection
+        raw = conn.connection.driver_connection
         total = 0
         with raw.cursor() as cur, cur.copy(f"COPY janelas ({', '.join(cols)}) FROM STDIN") as copy:
             for row in reader:
-                record = parse_row(row, model_cols)
-                record["features"] = Jsonb(record["features"])
+                record = parse_row(row, cols)
                 copy.write_row([record[c] for c in cols])
                 total += 1
         db.commit()
