@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     DB_SSLMODE: str = "require"
 
     # predictions below this confidence are shown as unknown (R5)
-    CONF_MIN: float = 0.6
+    CONF_MIN: float = 0.5
 
     @property
     def database_url(self) -> URL:

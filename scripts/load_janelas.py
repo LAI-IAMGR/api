@@ -1,4 +1,5 @@
-"""Load research-lab/datasets/previsoes/previsoes.csv (the output of prever.py) into the janelas table.
+"""Load research-lab/shared/datasets/previsoes/previsoes_nao_supervisionado.csv (the output of
+research-lab/unsupervised_training/prever.py) into the janelas table.
 
 Usage: uv run python -m scripts.load_janelas [--csv PATH] [--replace]
 """
@@ -16,7 +17,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from app.db.session import SessionLocal
 from app.models.janela import Janela
 
-DEFAULT_CSV = Path(__file__).resolve().parents[2] / "research-lab" / "datasets" / "previsoes" / "previsoes.csv"
+DEFAULT_CSV = (Path(__file__).resolve().parents[2] / "research-lab" / "shared" / "datasets" / "previsoes"
+               / "previsoes_nao_supervisionado.csv")
 
 TABLE = Janela.__table__
 # CSV text -> python value, by the column's type in the model

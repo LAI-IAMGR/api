@@ -1,7 +1,7 @@
 from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.orm import Session, defer
 
-from app.models.janela import PREDICTED, TARGETS, Janela
+from app.models.janela import TARGETS, Janela
 from app.schemas.janela import JanelaFilters
 
 # prefix letters followed by the road number, e.g. A13-1 -> A, EN103-3 -> EN
@@ -14,7 +14,7 @@ ANY_OF = {
     "road_ref": "road_ref",
     "osm_highway": "osm_highway",
     **{t: f"{t}_label" for t in TARGETS},
-    **{f"{t}_pred": f"{t}_pred" for t in PREDICTED},
+    **{f"{t}_pred": f"{t}_pred" for t in TARGETS},
 }
 RANGES = {
     "avg_speed_kmh": ("min_avg_speed_kmh", "max_avg_speed_kmh"),
@@ -67,9 +67,9 @@ def get_janela(db: Session, janela_key: str) -> Janela | None:
 
 
 def label_counts(db: Session, f: JanelaFilters) -> dict[str, dict[str, int]]:
-    """Counts per class of each target's label, and of each model's prediction under <target>_pred."""
+    """Counts per class of each target's prediction under <target>_pred, and of its old rule label under <target>."""
     conditions = build_conditions(f)
-    cols = [f"{t}_label" for t in TARGETS] + [f"{t}_pred" for t in PREDICTED]
+    cols = [f"{t}_pred" for t in TARGETS] + [f"{t}_label" for t in TARGETS]
     counts = {}
     for name in cols:
         col = getattr(Janela, name)

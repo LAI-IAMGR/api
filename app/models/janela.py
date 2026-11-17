@@ -6,14 +6,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
 
-# classification targets of research-lab/notebooks/02_sessoes.ipynb (rules / OSM / manual labels)
-TARGETS = ("road_group", "surface_type", "road_condition", "speed_compliance", "traffic_flow")
-# targets with a model in research-lab/prever.py (MODELOS); speed_compliance and traffic_flow stay rules
-PREDICTED = ("road_group", "surface_type", "road_condition")
+# targets of the unsupervised models (research-lab/unsupervised_training): each has a prediction (the cluster's
+# class) and the old rule label from 02_sessoes, kept only to compare
+TARGETS = ("road_condition", "traffic_flow")
 
 
 class Janela(Base):
-    """One row of research-lab/datasets/previsoes/previsoes.csv."""
+    """One row of research-lab/shared/datasets/previsoes/previsoes_nao_supervisionado.csv
+    (written by research-lab/unsupervised_training/prever.py)."""
 
     __tablename__ = "janelas"
 
@@ -50,25 +50,23 @@ class Janela(Base):
     crash_events: Mapped[int]
     harsh_events: Mapped[int]
 
-    # labels from the rules / OSM, or the manual ones
-    road_group_label: Mapped[str | None] = mapped_column(String(20), index=True)
-    surface_type_label: Mapped[str | None] = mapped_column(String(20), index=True)
+    # old labels from the 02_sessoes rules (or manual ones): only a reference, the predictions are the truth
     road_condition_label: Mapped[str | None] = mapped_column(String(20), index=True)
-    speed_compliance_label: Mapped[str | None] = mapped_column(String(20), index=True)
     traffic_flow_label: Mapped[str | None] = mapped_column(String(20), index=True)
     anomaly_label: Mapped[bool | None]
     labels_manuais: Mapped[int]  # how many targets have a manual label
 
-    # model predictions: raw class and its 0-1 confidence (the front end shows "unknown" below conf_min)
-    road_group_pred: Mapped[str] = mapped_column(String(20), index=True)
-    road_group_conf: Mapped[float] = mapped_column(Float)
-    road_group_modelo: Mapped[str]
-    surface_type_pred: Mapped[str] = mapped_column(String(20), index=True)
-    surface_type_conf: Mapped[float] = mapped_column(Float)
-    surface_type_modelo: Mapped[str]
+    # unsupervised predictions (TS2Vec + K-means): the class of the window's cluster and its calibrated 0-1
+    # confidence ("unknown" with conf 0 when the window has no sequence; the front end shows "unknown" below
+    # conf_min), the model, and the K-means cluster number (several clusters can share one class)
     road_condition_pred: Mapped[str] = mapped_column(String(20), index=True)
     road_condition_conf: Mapped[float] = mapped_column(Float)
     road_condition_modelo: Mapped[str]
+    road_condition_cluster: Mapped[int | None]
+    traffic_flow_pred: Mapped[str] = mapped_column(String(20), index=True)
+    traffic_flow_conf: Mapped[float] = mapped_column(Float)
+    traffic_flow_modelo: Mapped[str]
+    traffic_flow_cluster: Mapped[int | None]
     model_version: Mapped[str]
     processed_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

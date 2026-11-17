@@ -69,13 +69,33 @@ Para confirmar que está tudo a funcionar:
 - http://localhost:8000/docs mostra a documentação interativa com todos os endpoints.
 - http://localhost:8000/health/db devolve `"status": "ok"` se a ligação à base de dados estiver correta.
 
+## Dados
+
+As janelas vêm do treino não supervisionado (`research-lab/unsupervised_training/prever.py`). Depois de o correr:
+
+```bash
+uv run python -m scripts.load_janelas --replace
+```
+
+Lê `../research-lab/shared/datasets/previsoes/previsoes_nao_supervisionado.csv` (outro ficheiro com `--csv`) e
+substitui a tabela `janelas`. Cada janela tem dois alvos, cada um com a previsão (`_pred`, `_conf`, `_modelo`,
+`_cluster`) e a label antiga das regras (`_label`, só para comparar):
+
+| Alvo | Classes previstas |
+|---|---|
+| `road_condition` | `good`, `poor` (`fair` só com 3 clusters), `unknown` |
+| `traffic_flow` | `stopped`, `stop_and_go`, `slow`, `urban_flow`, `road_flow`, `highway_flow`, `unknown` |
+
+`unknown` (com `_conf` 0) é uma janela sem sequência para esse alvo. Abaixo de `CONF_MIN` (0.5; variável de ambiente)
+o front end mostra a previsão como `unknown`.
+
 ## Endpoints
 
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/health/db` | Verifica a ligação à base de dados |
 | `GET` | `/janelas` | Lista as janelas, com filtros e paginação |
-| `GET` | `/janelas/labels` | Contagens por label |
+| `GET` | `/janelas/labels` | Contagens por classe: previsões (`<alvo>_pred`) e labels das regras (`<alvo>`) |
 | `GET` | `/janelas/roads` | Resumo por estrada |
 | `GET` | `/janelas/{janela_key}` | Detalhe de uma janela |
 | `GET` | `/sessions` | Lista as sessões, das mais recentes para as mais antigas |

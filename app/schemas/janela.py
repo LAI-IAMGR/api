@@ -5,9 +5,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Regime = Literal["urbano", "estrada", "autoestrada"]
 RoadType = Literal["A", "IC", "IP", "EN", "ER", "EM", "CM"]
-RoadGroup = Literal["local", "arterial", "highway"]
-SurfaceType = Literal["paved", "cobblestone", "unpaved"]
+# classes of the unsupervised clusters (PISO_API / TRAFEGO_API in research-lab/unsupervised_training/prever.py);
+# "fair" only exists with K = 3 road condition clusters
 RoadCondition = Literal["good", "fair", "poor"]
+TrafficFlow = Literal["stopped", "stop_and_go", "slow", "urban_flow", "road_flow", "highway_flow"]
+Unknown = Literal["unknown"]  # window without a sequence for that target
+# old rule labels (02_sessoes), kept to compare
+TrafficFlowRule = Literal["free", "slow", "congested"]
 
 
 class JanelaFilters(BaseModel):
@@ -35,18 +39,14 @@ class JanelaFilters(BaseModel):
     max_roughness: float | None = None
     completa: bool | None = None
 
-    # labels (rules / OSM / manual)
-    road_group: list[RoadGroup] | None = None
-    surface_type: list[SurfaceType] | None = None
-    road_condition: list[RoadCondition] | None = None
-    speed_compliance: list[Literal["within", "over", "far_over"]] | None = None
-    traffic_flow: list[Literal["free", "slow", "congested"]] | None = None
-    anomaly: bool | None = None
-
     # model predictions (raw, whatever the confidence)
-    road_group_pred: list[RoadGroup] | None = None
-    surface_type_pred: list[SurfaceType] | None = None
-    road_condition_pred: list[RoadCondition] | None = None
+    road_condition_pred: list[RoadCondition | Unknown] | None = None
+    traffic_flow_pred: list[TrafficFlow | Unknown] | None = None
+
+    # old rule labels (02_sessoes), to compare
+    road_condition: list[RoadCondition] | None = None
+    traffic_flow: list[TrafficFlowRule] | None = None
+    anomaly: bool | None = None
 
 
 class JanelaListParams(JanelaFilters):
@@ -55,21 +55,16 @@ class JanelaListParams(JanelaFilters):
 
 
 class JanelaLabels(BaseModel):
-    road_group_label: str | None
-    surface_type_label: str | None
     road_condition_label: str | None
-    speed_compliance_label: str | None
     traffic_flow_label: str | None
     anomaly_label: bool | None
 
 
 class JanelaPredictions(BaseModel):
-    road_group_pred: str
-    road_group_conf: float
-    surface_type_pred: str
-    surface_type_conf: float
     road_condition_pred: str
     road_condition_conf: float
+    traffic_flow_pred: str
+    traffic_flow_conf: float
 
 
 class JanelaSummary(JanelaLabels, JanelaPredictions):
@@ -112,9 +107,10 @@ class JanelaDetail(Segment):
     crash_events: int
     harsh_events: int
     labels_manuais: int
-    road_group_modelo: str
-    surface_type_modelo: str
     road_condition_modelo: str
+    road_condition_cluster: int | None
+    traffic_flow_modelo: str
+    traffic_flow_cluster: int | None
     model_version: str
     processed_utc: datetime
     features: dict[str, float | None]
