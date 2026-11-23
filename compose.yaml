@@ -1,0 +1,17 @@
+services:
+  api:
+    build: .
+    image: iamgr-api
+    # the same .env as running with uv: DB_HOST, DB_NAME, DB_USER, DB_PASSWORD, ...
+    env_file: .env
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      # /health/db also checks the database, the same path Railway uses; the slim image has no curl,
+      # so Python makes the request (urlopen raises, and the check fails, on any non-2xx answer)
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/db', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3

@@ -1,4 +1,7 @@
-from sqlalchemy import ColumnElement, Select, func, select
+"""Database queries on the janelas table. Only SQL lives here: the rules about what to ask and how to shape the
+answer are in app.services.janela."""
+
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session, defer
 
 from app.models.janela import TARGETS, Janela
@@ -27,6 +30,7 @@ WITHOUT_JSON = (defer(Janela.features), defer(Janela.trajeto))
 
 
 def build_conditions(f: JanelaFilters) -> list[ColumnElement[bool]]:
+    """The WHERE conditions for the filters that are set; unset filters add nothing."""
     conditions = []
     for name, col in EQUALS.items():
         if (value := getattr(f, name)) is not None:
@@ -48,37 +52,38 @@ def build_conditions(f: JanelaFilters) -> list[ColumnElement[bool]]:
     return conditions
 
 
-def list_janelas(db: Session, f: JanelaFilters, limit: int, offset: int) -> tuple[int, list[Janela]]:
-    conditions = build_conditions(f)
-    total = db.scalar(select(func.count()).select_from(Janela).where(*conditions))
+def count_janelas(db: Session, f: JanelaFilters) -> int:
+    """How many windows match the filters."""
+    return db.scalar(select(func.count()).select_from(Janela).where(*build_conditions(f)))
+
+
+def list_janelas(db: Session, f: JanelaFilters, limit: int, offset: int) -> list[Janela]:
+    """One page of the windows matching the filters, in driving order, without the heavy JSON columns."""
     rows = db.scalars(
         select(Janela)
         .options(*WITHOUT_JSON)
-        .where(*conditions)
+        .where(*build_conditions(f))
         .order_by(Janela.session_id, Janela.inicio)
         .limit(limit)
         .offset(offset)
     ).all()
-    return total, list(rows)
+    return list(rows)
 
 
 def get_janela(db: Session, janela_key: str) -> Janela | None:
+    """The whole window, or None if no window has that key."""
     return db.get(Janela, janela_key)
 
 
-def label_counts(db: Session, f: JanelaFilters) -> dict[str, dict[str, int]]:
-    """Counts per class of each target's prediction under <target>_pred, and of its old rule label under <target>."""
-    conditions = build_conditions(f)
-    cols = [f"{t}_pred" for t in TARGETS] + [f"{t}_label" for t in TARGETS]
-    counts = {}
-    for name in cols:
-        col = getattr(Janela, name)
-        rows = db.execute(select(col, func.count()).where(*conditions).group_by(col).order_by(col)).all()
-        counts[name.removesuffix("_label")] = {(label if label is not None else "unlabeled"): n for label, n in rows}
-    return counts
+def count_per_value(db: Session, f: JanelaFilters, column_name: str) -> dict[str | None, int]:
+    """How many windows matching the filters have each value of one column, in the column's order (NULL last)."""
+    column = getattr(Janela, column_name)
+    rows = db.execute(select(column, func.count()).where(*build_conditions(f)).group_by(column).order_by(column)).all()
+    return {value: count for value, count in rows}
 
 
 def road_summaries(db: Session, f: JanelaFilters) -> list[dict]:
+    """Per road, totals of the windows matching the filters, the most travelled road first."""
     rows = db.execute(
         select(
             Janela.road_ref,
@@ -93,36 +98,3 @@ def road_summaries(db: Session, f: JanelaFilters) -> list[dict]:
         .order_by(func.count().desc())
     ).mappings()
     return [dict(r) for r in rows]
-
-
-def session_summaries_query() -> Select:
-    return select(
-        Janela.session_id,
-        func.min(Janela.vehicle_id).label("vehicle_id"),
-        func.min(Janela.inicio).label("inicio"),
-        func.max(Janela.fim).label("fim"),
-        func.count().label("janelas"),
-        func.sum(Janela.dist_m).label("total_dist_m"),
-        func.avg(Janela.avg_speed_kmh).label("avg_speed_kmh"),
-    ).group_by(Janela.session_id)
-
-
-def list_sessions(db: Session, f: JanelaFilters, limit: int, offset: int) -> tuple[int, list[dict]]:
-    """Sessions with at least one window matching the filters; the totals are always of the whole session."""
-    query = session_summaries_query()
-    if conditions := build_conditions(f):
-        query = query.where(Janela.session_id.in_(select(Janela.session_id).where(*conditions)))
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
-    rows = db.execute(query.order_by(func.min(Janela.inicio).desc()).limit(limit).offset(offset)).mappings()
-    return total, [dict(r) for r in rows]
-
-
-def get_session(db: Session, session_id: int) -> dict | None:
-    """The whole drive: its summary and every window in driving order, each with its GPS path."""
-    summary = db.execute(session_summaries_query().where(Janela.session_id == session_id)).mappings().first()
-    if summary is None:
-        return None
-    segments = db.scalars(
-        select(Janela).options(defer(Janela.features)).where(Janela.session_id == session_id).order_by(Janela.inicio)
-    ).all()
-    return {**summary, "model_version": segments[0].model_version, "segments": list(segments)}

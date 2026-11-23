@@ -69,6 +69,28 @@ Para confirmar que está tudo a funcionar:
 - http://localhost:8000/docs mostra a documentação interativa com todos os endpoints.
 - http://localhost:8000/health/db devolve `"status": "ok"` se a ligação à base de dados estiver correta.
 
+## Executar com Docker
+
+Em alternativa ao uv, só precisas do [Docker](https://docs.docker.com/get-started/get-docker/) e do mesmo `.env`
+(ver [Configuração](#configuração)):
+
+```bash
+docker compose up --build
+```
+
+A API fica em http://localhost:8000, tal como com o uv, mas sem recarregar quando alteras o código: volta a correr o
+comando para reconstruir a imagem. Para a correr em segundo plano, junta `-d`, e para a parar usa `docker compose down`.
+
+O `.env` não entra na imagem: o Compose passa as variáveis ao contentor quando arranca. Sem Compose:
+
+```bash
+docker build -t iamgr-api .
+docker run --rm -p 8000:8000 --env-file .env iamgr-api
+```
+
+O contentor ouve na porta da variável `PORT` (por omissão, `8000`). O `docker compose ps` mostra o estado
+`healthy` quando o `/health/db` responde.
+
 ## Dados
 
 As janelas vêm do treino não supervisionado (`research-lab/unsupervised_training/prever.py`). Depois de o correr:
@@ -105,12 +127,13 @@ o front end mostra a previsão como `unknown`.
 
 ```text
 app/
-  api/           Rotas
+  api/           Rotas: só recebem o pedido HTTP e chamam um serviço
   core/          Configuração
   db/            Ligação à base de dados
   models/        Modelos SQLAlchemy
-  repositories/  Consultas à base de dados
+  repositories/  Consultas à base de dados (todo o SQL está aqui)
   schemas/       Schemas Pydantic
+  services/      Lógica: paginação, contagens, detalhe de uma sessão, erros 404
   main.py        Aplicação FastAPI
 scripts/         Scripts de manutenção
 ```

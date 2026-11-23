@@ -1,0 +1,21 @@
+# secrets: credentials come in at run time (compose env_file / docker run --env-file), never baked into the image
+.env
+.env.*
+!.env.example
+
+# the image builds its own Linux venv; a Windows .venv copied in would break it
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# not needed to run the API
+.git/
+.gitignore
+.vscode/
+.idea/
+Dockerfile
+.dockerignore
+compose.yaml
