@@ -2,4 +2,4 @@
 
 
 class NotFoundError(Exception):
-    """The janela or session asked for does not exist; the API answers 404 with this error's message."""
+    """The road asked for does not exist; the API answers 404 with this error's message."""

@@ -6,14 +6,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
 
-# targets of the unsupervised models (research-lab/unsupervised_training): each has a prediction (the cluster's
-# class) and the old rule label from 02_sessoes, kept only to compare
-TARGETS = ("road_condition", "traffic_flow")
+# what the pipeline writes when it cannot classify a window (its segment was driven in too few sessions)
+UNKNOWN_CLASS = "unknown"
 
 
 class Janela(Base):
-    """One row of research-lab/shared/datasets/previsoes/previsoes_nao_supervisionado.csv
-    (written by research-lab/unsupervised_training/prever.py)."""
+    """One window (one pass of a vehicle over a stretch of road), a row of
+    research-lab/shared/datasets/previsoes/previsoes_nao_supervisionado.csv (`python pipeline.py predict`)."""
 
     __tablename__ = "janelas"
 
@@ -30,8 +29,8 @@ class Janela(Base):
     duracao_s: Mapped[float] = mapped_column(Float)
     completa: Mapped[bool]
 
-    # road context (OpenStreetMap match)
-    road_ref: Mapped[str | None]
+    # road context (OpenStreetMap match); /roads groups the windows by road_ref
+    road_ref: Mapped[str | None] = mapped_column(index=True)
     osm_way: Mapped[int | None] = mapped_column(BigInteger)
     osm_highway: Mapped[str | None]
     osm_refs: Mapped[str | None]
@@ -56,9 +55,11 @@ class Janela(Base):
     anomaly_label: Mapped[bool | None]
     labels_manuais: Mapped[int]  # how many targets have a manual label
 
-    # unsupervised predictions (TS2Vec + K-means): the class of the window's cluster and its calibrated 0-1
-    # confidence ("unknown" with conf 0 when the window has no sequence; the front end shows "unknown" below
-    # conf_min), the model, and the K-means cluster number (several clusters can share one class)
+    # unsupervised predictions, decided per ROAD and not per trip: every pass over the same 200 m segment gets the
+    # same road_condition (the segment's road profile, from all the sessions that drove it), and every pass over
+    # the same segment at the same time slot gets the same traffic_flow (the road's usual traffic then).
+    # "unknown" with conf 0 when the segment was driven in too few sessions; below CONF_MIN the API counts a
+    # prediction as unknown too. _modelo names the model, _cluster is this pass's K-means cluster.
     road_condition_pred: Mapped[str] = mapped_column(String(20), index=True)
     road_condition_conf: Mapped[float] = mapped_column(Float)
     road_condition_modelo: Mapped[str]
@@ -69,6 +70,18 @@ class Janela(Base):
     traffic_flow_cluster: Mapped[int | None]
     model_version: Mapped[str]
     processed_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    # the 200 m segment (osm_way:index) most of the window's points are on: the unit of the road profile
+    road_segment_id: Mapped[str | None] = mapped_column(index=True)
+    # how many sessions the segment's road profile used, and what THIS pass alone was classified as; comparing the
+    # two classes says how much the sessions on a road agree before the profile makes them equal
+    road_condition_sessions: Mapped[int]
+    road_condition_window_pred: Mapped[str] = mapped_column(String(20))
+    # which time detail the traffic pattern used (segment_id+day_type+hour, segment_id+hour or segment_id), its
+    # sessions, and this trip's own traffic class
+    traffic_flow_pattern_level: Mapped[str | None]
+    traffic_flow_sessions: Mapped[int]
+    traffic_flow_window_pred: Mapped[str] = mapped_column(String(20))
 
     # *_median telemetry columns (priority, lat/lon, speed, io_* ...), keyed by CSV column name
     features: Mapped[dict[str, float | None]] = mapped_column(JSONB)

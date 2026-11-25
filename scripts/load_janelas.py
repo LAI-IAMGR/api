@@ -1,5 +1,5 @@
 """Load research-lab/shared/datasets/previsoes/previsoes_nao_supervisionado.csv (the output of
-research-lab/unsupervised_training/prever.py) into the janelas table.
+`python pipeline.py predict` in research-lab/unsupervised_training) into the janelas table.
 
 Usage: uv run python -m scripts.load_janelas [--csv PATH] [--replace]
 """

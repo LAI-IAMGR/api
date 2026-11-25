@@ -1,0 +1,833 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "IAMGR API",
+    "description": "Road condition and traffic flow of the roads the vehicles drove, learned without labels by the unsupervised models of research-lab and decided per road from all the sessions that drove it.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health/db": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Db Health",
+        "description": "{\"status\": \"ok\", \"database\": <Postgres version>} when the database answers; 500 when it does not.",
+        "operationId": "db_health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Db Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/roads": {
+      "get": {
+        "tags": [
+          "roads"
+        ],
+        "summary": "List Roads",
+        "description": "Named roads with at least one classified 200 m segment, the one driven in the most sessions first.",
+        "operationId": "list_roads",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoadSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List Roads"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/roads/{road_ref}": {
+      "get": {
+        "tags": [
+          "roads"
+        ],
+        "summary": "Get Road",
+        "description": "The road's profile (class shares, speed, roughness, traffic by hour), its segments to draw it, and one page\nof the sessions that drove it (limit / offset).",
+        "operationId": "get_road",
+        "parameters": [
+          {
+            "name": "road_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Road Ref"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoadDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No road with that ref has a classified segment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrorMessage": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorMessage",
+        "description": "The body of an error answer, e.g. 404 {\"detail\": \"Road not found\"}."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "RoadConditionProfile": {
+        "properties": {
+          "classes": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Classes",
+            "description": "Share of the classified segments in each class"
+          },
+          "median_confidence": {
+            "type": "number",
+            "title": "Median Confidence"
+          },
+          "pass_agreement": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Agreement",
+            "description": "Share of the passes whose own class (that pass alone) is the class of their segment: how much the sessions agree before the road profile makes them equal"
+          },
+          "median_roughness_by_class": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Median Roughness By Class",
+            "description": "Median roughness index of the passes on the segments of each class; poor above good means the classes follow what the rules measure"
+          }
+        },
+        "type": "object",
+        "required": [
+          "classes",
+          "median_confidence",
+          "pass_agreement",
+          "median_roughness_by_class"
+        ],
+        "title": "RoadConditionProfile",
+        "description": "How the road splits between road condition classes, and how far the sessions agree on it."
+      },
+      "RoadDetail": {
+        "properties": {
+          "road_ref": {
+            "type": "string",
+            "title": "Road Ref",
+            "description": "e.g. A13, IC2, EN103"
+          },
+          "road_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Road Type",
+            "description": "The ref's prefix: A (autoestrada), IC, IP, EN, ER, EM, CM"
+          },
+          "segment_count": {
+            "type": "integer",
+            "title": "Segment Count",
+            "description": "Classified 200 m segments"
+          },
+          "session_count": {
+            "type": "integer",
+            "title": "Session Count"
+          },
+          "vehicle_count": {
+            "type": "integer",
+            "title": "Vehicle Count"
+          },
+          "pass_count": {
+            "type": "integer",
+            "title": "Pass Count",
+            "description": "Windows (one vehicle passing one stretch) on classified segments"
+          },
+          "road_condition": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Road Condition",
+            "description": "Share of the classified segments in each class; segments are ~200 m, so about the share of the road's length"
+          },
+          "main_road_condition": {
+            "type": "string",
+            "title": "Main Road Condition",
+            "description": "The class most of the road's segments have"
+          },
+          "median_speed_kmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Speed Kmh"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen",
+            "description": "End of the latest classified pass"
+          },
+          "street_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Street Names",
+            "description": "OSM street names along the road, the most driven first"
+          },
+          "osm_highway": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Osm Highway",
+            "description": "The road's most common OSM highway class"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "road_condition_profile": {
+            "$ref": "#/components/schemas/RoadConditionProfile"
+          },
+          "traffic_flow": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Traffic Flow",
+            "description": "Share of the passes in each traffic class"
+          },
+          "traffic_by_hour": {
+            "items": {
+              "$ref": "#/components/schemas/TrafficHour"
+            },
+            "type": "array",
+            "title": "Traffic By Hour",
+            "description": "Only the hours with passes"
+          },
+          "speed_kmh": {
+            "$ref": "#/components/schemas/Speed"
+          },
+          "roughness": {
+            "$ref": "#/components/schemas/Spread",
+            "description": "Roughness index of the passes (from the old rules; higher is rougher)"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentProfile"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/RoadSessionPage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "road_ref",
+          "road_type",
+          "segment_count",
+          "session_count",
+          "vehicle_count",
+          "pass_count",
+          "road_condition",
+          "main_road_condition",
+          "median_speed_kmh",
+          "last_seen",
+          "street_names",
+          "osm_highway",
+          "first_seen",
+          "model_version",
+          "road_condition_profile",
+          "traffic_flow",
+          "traffic_by_hour",
+          "speed_kmh",
+          "roughness",
+          "segments",
+          "sessions"
+        ],
+        "title": "RoadDetail",
+        "description": "The road's profile, its segments, and one page of the sessions that drove it."
+      },
+      "RoadSession": {
+        "properties": {
+          "session_id": {
+            "type": "integer",
+            "title": "Session Id"
+          },
+          "vehicle_id": {
+            "type": "string",
+            "title": "Vehicle Id"
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Inicio",
+            "description": "Start of its first pass on the road"
+          },
+          "fim": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fim",
+            "description": "End of its last pass on the road"
+          },
+          "pass_count": {
+            "type": "integer",
+            "title": "Pass Count"
+          },
+          "dist_m": {
+            "type": "number",
+            "title": "Dist M"
+          },
+          "median_speed_kmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Speed Kmh"
+          },
+          "own_road_condition": {
+            "type": "string",
+            "title": "Own Road Condition",
+            "description": "The most common class of its passes on their own, before the road profile; unknown when none could be classified alone"
+          },
+          "agreement": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreement",
+            "description": "Share of its passes whose own class is their segment's class"
+          },
+          "traffic_flow": {
+            "type": "string",
+            "title": "Traffic Flow",
+            "description": "Its most common traffic class on the road"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "vehicle_id",
+          "inicio",
+          "fim",
+          "pass_count",
+          "dist_m",
+          "median_speed_kmh",
+          "own_road_condition",
+          "agreement",
+          "traffic_flow"
+        ],
+        "title": "RoadSession",
+        "description": "One session (drive) on the road: its passes over the road's classified segments."
+      },
+      "RoadSessionPage": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RoadSession"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Newest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "items"
+        ],
+        "title": "RoadSessionPage"
+      },
+      "RoadSummary": {
+        "properties": {
+          "road_ref": {
+            "type": "string",
+            "title": "Road Ref",
+            "description": "e.g. A13, IC2, EN103"
+          },
+          "road_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Road Type",
+            "description": "The ref's prefix: A (autoestrada), IC, IP, EN, ER, EM, CM"
+          },
+          "segment_count": {
+            "type": "integer",
+            "title": "Segment Count",
+            "description": "Classified 200 m segments"
+          },
+          "session_count": {
+            "type": "integer",
+            "title": "Session Count"
+          },
+          "vehicle_count": {
+            "type": "integer",
+            "title": "Vehicle Count"
+          },
+          "pass_count": {
+            "type": "integer",
+            "title": "Pass Count",
+            "description": "Windows (one vehicle passing one stretch) on classified segments"
+          },
+          "road_condition": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Road Condition",
+            "description": "Share of the classified segments in each class; segments are ~200 m, so about the share of the road's length"
+          },
+          "main_road_condition": {
+            "type": "string",
+            "title": "Main Road Condition",
+            "description": "The class most of the road's segments have"
+          },
+          "median_speed_kmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Speed Kmh"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen",
+            "description": "End of the latest classified pass"
+          }
+        },
+        "type": "object",
+        "required": [
+          "road_ref",
+          "road_type",
+          "segment_count",
+          "session_count",
+          "vehicle_count",
+          "pass_count",
+          "road_condition",
+          "main_road_condition",
+          "median_speed_kmh",
+          "last_seen"
+        ],
+        "title": "RoadSummary",
+        "description": "One road of the roads list."
+      },
+      "SegmentProfile": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "title": "Segment Id",
+            "description": "osm_way:index"
+          },
+          "osm_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Osm Name"
+          },
+          "road_condition": {
+            "type": "string",
+            "title": "Road Condition"
+          },
+          "road_condition_conf": {
+            "type": "number",
+            "title": "Road Condition Conf"
+          },
+          "profile_sessions": {
+            "type": "integer",
+            "title": "Profile Sessions",
+            "description": "Sessions the segment's road profile was decided from"
+          },
+          "traffic_flow": {
+            "type": "string",
+            "title": "Traffic Flow",
+            "description": "The segment's most common traffic class"
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_id",
+          "osm_name",
+          "road_condition",
+          "road_condition_conf",
+          "profile_sessions",
+          "traffic_flow",
+          "latitude",
+          "longitude"
+        ],
+        "title": "SegmentProfile",
+        "description": "One classified 200 m segment of the road: its road profile and where it is, to draw it on a map."
+      },
+      "Speed": {
+        "properties": {
+          "p25": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P25"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "p75": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P75"
+          },
+          "p85": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P85",
+            "description": "Operating speed: 85% of the passes are slower, the usual measure in traffic engineering"
+          },
+          "limit_kmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Kmh",
+            "description": "Median posted speed limit"
+          },
+          "time_over_limit_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Over Limit Share",
+            "description": "Share of the driving time above the limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "p25",
+          "median",
+          "p75",
+          "p85",
+          "limit_kmh",
+          "time_over_limit_share"
+        ],
+        "title": "Speed",
+        "description": "Average speed of each pass over the road, against the posted limit."
+      },
+      "Spread": {
+        "properties": {
+          "p25": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P25"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "p75": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P75"
+          }
+        },
+        "type": "object",
+        "required": [
+          "p25",
+          "median",
+          "p75"
+        ],
+        "title": "Spread",
+        "description": "How one measure spreads over the road's passes: the median and the middle half (p25 to p75)."
+      },
+      "TrafficHour": {
+        "properties": {
+          "hour": {
+            "type": "integer",
+            "title": "Hour"
+          },
+          "pass_count": {
+            "type": "integer",
+            "title": "Pass Count"
+          },
+          "classes": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Classes",
+            "description": "Share of the hour's passes in each traffic class"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hour",
+          "pass_count",
+          "classes"
+        ],
+        "title": "TrafficHour",
+        "description": "The road's traffic classes at one hour of the day (Lisbon time)."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}
